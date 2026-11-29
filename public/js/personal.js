@@ -6,8 +6,8 @@ const MENU = [
   { id: 'mis-ordenes', nombre: 'Mis órdenes de trabajo', icono: 'bandeja', roles: ['JEFE_CUADRILLA'] },
   { id: 'bandeja', nombre: 'Bandeja de incidencias', icono: 'bandeja', roles: ['ADMIN', 'OPERADOR', 'DESPACHADOR', 'SUPERVISOR'] },
   { id: 'registrar', nombre: 'Registrar reporte', icono: 'mas', roles: ['ADMIN', 'OPERADOR', 'DESPACHADOR'] },
-  { id: 'cuadrillas', nombre: 'Cuadrillas', icono: 'usuarios', roles: ['ADMIN', 'DESPACHADOR', 'SUPERVISOR', 'OPERADOR', 'GERENCIA'] },
   { id: 'tablero', nombre: 'Tablero de indicadores', icono: 'tablero', roles: ['ADMIN', 'OPERADOR', 'DESPACHADOR', 'SUPERVISOR', 'GERENCIA'] },
+  { id: 'cuadrillas', nombre: 'Cuadrillas', icono: 'usuarios', roles: ['ADMIN', 'DESPACHADOR', 'SUPERVISOR', 'OPERADOR', 'GERENCIA'] },
   { id: 'notificaciones', nombre: 'Avisos enviados', icono: 'campana', roles: ['ADMIN', 'OPERADOR', 'DESPACHADOR'] },
   { id: 'catalogo', nombre: 'Catálogo de incidencias', icono: 'ajustes', roles: ['ADMIN'] },
   { id: 'usuarios', nombre: 'Usuarios', icono: 'usuarios', roles: ['ADMIN'] },
@@ -223,19 +223,57 @@ function vRegistrar() {
 
 // ------------------------------------------------------------- tablero
 let tableroFiltros = {};
+const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+// Opciones de periodo: últimos 30 días, los últimos 6 meses calendario y un rango personalizado
+function periodosTablero() {
+  const hoy = new Date(Date.now() - 5 * 3600e3); // fecha en Lima
+  const ops = [{ v: '', t: 'Últimos 30 días' }];
+  for (let k = 0; k < 6; k++) {
+    const d = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() - k, 1));
+    const fin = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0));
+    const hasta = k === 0 ? hoy.toISOString().slice(0, 10) : fin.toISOString().slice(0, 10);
+    ops.push({ v: `${d.toISOString().slice(0, 10)}|${hasta}`, t: `${MESES[d.getUTCMonth()]} ${d.getUTCFullYear()}${k === 0 ? ' (en curso)' : ''}` });
+  }
+  ops.push({ v: 'otro', t: 'Otro rango…' });
+  return ops;
+}
 function vTablero() {
   const c = S.catalogo, f = tableroFiltros;
+  const ops = periodosTablero();
+  const actual = f.desde ? (ops.find((o) => o.v === `${f.desde}|${f.hasta}`) ? `${f.desde}|${f.hasta}` : 'otro') : '';
   P.innerHTML = `
-    <div class="cabecera"><h1>Tablero de indicadores</h1><a class="btn btn-sec" id="t-csv" href="#">Descargar CSV del periodo</a></div>
-    <form class="filtros" id="t-filtros">
-      <div><label>Desde</label><input type="date" name="desde" value="${esc(f.desde || '')}"></div>
-      <div><label>Hasta</label><input type="date" name="hasta" value="${esc(f.hasta || '')}"></div>
+    <div class="cabecera"><h1>Tablero de indicadores</h1>
+      <div class="acciones sin-imprimir"><button class="btn btn-sec" id="t-imprimir" type="button">Imprimir reporte</button><a class="btn btn-sec" id="t-csv" href="#">Descargar CSV</a></div></div>
+    <form class="filtros sin-imprimir" id="t-filtros">
+      <div><label>Periodo</label><select name="periodo">${ops.map((o) => `<option value="${o.v}"${o.v === actual ? ' selected' : ''}>${esc(o.t)}</option>`).join('')}</select></div>
+      <div class="${actual === 'otro' ? '' : 'oculto'}" data-rango><label>Desde</label><input type="date" name="desde" value="${esc(f.desde || '')}"></div>
+      <div class="${actual === 'otro' ? '' : 'oculto'}" data-rango><label>Hasta</label><input type="date" name="hasta" value="${esc(f.hasta || '')}"></div>
       <div><label>Unidad</label><select name="unidad_id">${opcionesDe(c.unidades, f.unidad_id, 'Todas', unidadCorta)}</select></div>
       <div><label>Tipo</label><select name="tipo_id">${opcionesDe(c.tipos, f.tipo_id, 'Todos')}</select></div>
     </form>
     <div id="t-cont"><p class="muted">Calculando…</p></div>`;
-  $('#t-filtros').addEventListener('change', (e) => { tableroFiltros = Object.fromEntries([...new FormData(e.currentTarget).entries()].filter(([, v]) => v)); cargarTablero(); });
+  $('#t-filtros').addEventListener('change', (e) => {
+    const fd = Object.fromEntries(new FormData(e.currentTarget).entries());
+    const otro = fd.periodo === 'otro';
+    for (const el of $$('[data-rango]')) el.classList.toggle('oculto', !otro);
+    let desde = '', hasta = '';
+    if (otro) { desde = fd.desde; hasta = fd.hasta; } else if (fd.periodo) [desde, hasta] = fd.periodo.split('|');
+    tableroFiltros = Object.fromEntries(Object.entries({ desde, hasta, unidad_id: fd.unidad_id, tipo_id: fd.tipo_id }).filter(([, v]) => v));
+    if (otro && !(desde && hasta)) return; // espera a que elija las dos fechas
+    cargarTablero();
+  });
+  $('#t-imprimir').addEventListener('click', () => window.print());
   cargarTablero();
+}
+
+const MIN_ENCUESTAS_ALERTA = 10;
+// Variación frente al periodo anterior; mayorEsMejor decide si subir es bueno
+function variacion(actual, anterior, unidad, mayorEsMejor = true) {
+  if (actual == null || anterior == null) return '<div class="variacion muted">Sin dato del periodo anterior</div>';
+  const d = Math.round((actual - anterior) * 10) / 10;
+  if (d === 0) return `<div class="variacion muted">= igual que el periodo anterior</div>`;
+  const bueno = mayorEsMejor ? d > 0 : d < 0;
+  return `<div class="variacion ${bueno ? 'mejora' : 'empeora'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d)} ${unidad} vs periodo anterior (${anterior}${unidad === 'pts' ? '%' : ` ${unidad}`})</div>`;
 }
 
 async function cargarTablero() {
@@ -244,65 +282,129 @@ async function cargarTablero() {
   $('#t-csv').href = `/api/indicadores/csv?${q}`;
   let d;
   try { d = await llamar(`/api/indicadores?${q}`); } catch (e) { mostrarError(cont, e); return; }
-  const k = d.kpi, t = d.totales;
+  const k = d.kpi, t = d.totales, a = d.anterior ? d.anterior.kpi : {}, r = d.regulatorio;
   const meta = (valor, metaV, mayorEsMejor = true) => {
     if (valor == null) return '<div class="meta muted">Sin datos en el periodo</div>';
     const ok = mayorEsMejor ? valor >= metaV : valor <= metaV;
     return `<div class="meta ${ok ? 'cumple' : 'nocumple'}">${icono(ok ? 'ok' : 'x')} ${ok ? 'Cumple' : 'No cumple'} la meta (${mayorEsMejor ? '≥' : '≤'} ${metaV}%)</div>`;
   };
+  const filtrosTxt = [tableroFiltros.unidad_id ? unidadCorta(S.catalogo.unidades.find((u) => String(u.id) === String(tableroFiltros.unidad_id)).nombre) : 'Todas las unidades',
+    tableroFiltros.tipo_id ? S.catalogo.tipos.find((x) => String(x.id) === String(tableroFiltros.tipo_id)).nombre : 'todos los tipos'].join(' · ');
+  const periodoTxt = `${fecha(`${d.periodo.desde}T12:00:00Z`, false)} al ${fecha(`${d.periodo.hasta}T12:00:00Z`, false)}`;
+
+  // Puntos de atención para la gerencia
+  const alertas = [];
+  for (const x of d.por_tipo) if (x.pct_en_plazo != null && x.pct_en_plazo < k.meta_en_plazo) alertas.push(`<b>${esc(x.nombre)}</b>: ${x.pct_en_plazo}% atendido en plazo (meta ${k.meta_en_plazo}%).`);
+  if (r.dafp_pct != null && r.dafp_pct > r.tolerancia) alertas.push(`<b>Alumbrado público fuera de plazo</b>: ${r.dafp_pct}% de denuncias, supera la tolerancia de Osinergmin (${r.tolerancia}%).`);
+  for (const e of d.por_empresa) {
+    if (e.pct_en_plazo != null && e.pct_en_plazo < k.meta_en_plazo) alertas.push(`<b>${esc(e.empresa)}</b>: ${e.pct_en_plazo}% de sus órdenes en plazo.`);
+    // Con pocas encuestas el porcentaje no es confiable: solo se alerta desde MIN_ENCUESTAS_ALERTA respuestas
+    if (e.pct_satisfechos != null && e.encuestas >= MIN_ENCUESTAS_ALERTA && e.pct_satisfechos < k.meta_satisfaccion) {
+      alertas.push(`<b>${esc(e.empresa)}</b>: ${e.pct_satisfechos}% de clientes satisfechos en ${e.encuestas} encuestas (meta ${k.meta_satisfaccion}%).`);
+    }
+  }
+  if (t.vencidas) alertas.push(`<b>${t.vencidas} incidencia(s) abiertas</b> ya pasaron su plazo.`);
+  if (k.pct_duplicados_agrupados_auto != null && k.pct_duplicados_agrupados_auto < k.meta_duplicados) alertas.push(`<b>${t.duplicados_manual} duplicado(s)</b> se unieron a mano: revisar el catálogo de agrupación.`);
+
+  // Dónde se pierde el tiempo
+  const tg = d.tiempos.general;
+  const filaEtapas = (x, nombre, max) => {
+    const tot = (x.despacho_h || 0) + (x.traslado_h || 0) + (x.reparacion_h || 0);
+    if (!x.incidencias) return '';
+    const w = (v) => ((100 * (v || 0)) / max).toFixed(1);
+    return `<div class="etapa-fila" data-tip="${esc(nombre)}: despacho ${x.despacho_h} h · traslado ${x.traslado_h} h · reparación ${x.reparacion_h} h (${x.incidencias} incidencias)">
+      <span class="n">${esc(nombre)}</span><span class="etapa-pista"><span class="seg seg-despacho" data-w="${w(x.despacho_h)}"></span><span class="seg seg-traslado" data-w="${w(x.traslado_h)}"></span><span class="seg seg-reparacion" data-w="${w(x.reparacion_h)}"></span></span><span class="v">${Math.round(tot * 10) / 10} h</span></div>`;
+  };
+  const maxEtapa = Math.max(1, ...[tg, ...d.tiempos.por_tipo].map((x) => (x.despacho_h || 0) + (x.traslado_h || 0) + (x.reparacion_h || 0)));
   const maxZona = Math.max(1, ...d.por_zona.map((z) => z.reportes));
   const maxCanal = Math.max(1, ...d.por_canal.map((x) => x.reportes));
   const maxEstrellas = Math.max(1, ...d.satisfaccion.distribucion.map((x) => x.encuestas));
+  const pctCls = (v, m) => (v != null && v < m ? 'vencida' : '');
+
   cont.innerHTML = `
-    <p class="muted peq">Periodo: ${fecha(`${d.periodo.desde}T12:00:00Z`, false)} al ${fecha(`${d.periodo.hasta}T12:00:00Z`, false)} · fecha de registro de la incidencia · hora de Lima</p>
-    <div class="kpis">
-      <div class="kpi"><div class="nombre">KPI 1 · Tiempo medio desde el reporte hasta la solución</div>
-        <div class="valor">${k.tiempo_medio_atencion_h == null ? '—' : k.tiempo_medio_atencion_h}<small> h</small></div>
-        <div class="meta muted">Hasta el restablecimiento. Llegada de la cuadrilla: ${k.tiempo_medio_llegada_h ?? '—'} h · la meta se fija con la línea base</div></div>
+    <div class="solo-imprimir reporte-cab"><b>ENSA Reporta · Reporte de indicadores del P01</b><br>Periodo: ${periodoTxt} · ${esc(filtrosTxt)} · generado el ${fecha(new Date().toISOString())}</div>
+    <p class="muted peq periodo-txt">Periodo: ${periodoTxt} · ${esc(filtrosTxt)} · fecha de registro de la incidencia · hora de Lima. ${d.anterior ? `Las variaciones se comparan con ${d.anterior.es_mes
+      ? `${MESES[Number(d.anterior.periodo.desde.slice(5, 7)) - 1].toLowerCase()} de ${d.anterior.periodo.desde.slice(0, 4)}`
+      : `el periodo del ${fecha(`${d.anterior.periodo.desde}T12:00:00Z`, false)} al ${fecha(`${d.anterior.periodo.hasta}T12:00:00Z`, false)}`}.` : ''}</p>
+
+    <h2 class="seccion-t">Objetivos estratégicos del PETI <span class="muted peq">· indicadores de resultado (KGI), dato anual fuera del sistema</span></h2>
+    <div class="estrategicos">${d.estrategicos.map((e) => {
+      const ok = e.sentido === 'menor' ? e.valor <= e.meta : e.valor >= e.meta;
+      return `<div class="kgi"><div class="nombre">${esc(e.nombre)}</div>
+        <div class="kgi-valores"><span class="valor">${e.valor}<small> ${esc(e.unidad)}</small></span><span class="flecha">→</span><span class="meta-kgi">meta ${e.sentido === 'menor' ? '≤' : '≥'} ${e.meta} ${esc(e.unidad)}<br><span class="muted peq">${esc(e.plazo)}</span></span></div>
+        <div class="peq ${ok ? 'cumple' : 'nocumple'}">${icono(ok ? 'ok' : 'x')} ${ok ? 'Dentro de la meta' : 'Brecha por cerrar'} · ${e.anio}</div>
+        <div class="muted peq">${esc(e.alineacion)} · ${esc(e.fuente)}</div><div class="peq">${esc(e.aporte)}</div></div>`;
+    }).join('')}</div>
+
+    <h2 class="seccion-t">Indicadores del proyecto P01 <span class="muted peq">· KPI del PETI, medidos por el sistema</span></h2>
+    <div class="kpis seis">
+      <div class="kpi"><div class="nombre">KPI 1 · Tiempo medio desde el reporte hasta el restablecimiento</div>
+        <div class="valor">${k.tiempo_medio_atencion_h ?? '—'}<small> h</small></div>
+        <div class="meta muted">La meta se fija con la línea base del primer trimestre</div>
+        ${variacion(k.tiempo_medio_atencion_h, a.tiempo_medio_atencion_h, 'h', false)}</div>
       <div class="kpi"><div class="nombre">KPI 2 · Duplicados agrupados automáticamente</div>
         <div class="valor">${k.pct_duplicados_agrupados_auto ?? '—'}<small>%</small></div>
-        ${meta(k.pct_duplicados_agrupados_auto, k.meta_duplicados)}</div>
+        ${meta(k.pct_duplicados_agrupados_auto, k.meta_duplicados)}${variacion(k.pct_duplicados_agrupados_auto, a.pct_duplicados_agrupados_auto, 'pts')}</div>
       <div class="kpi"><div class="nombre">KPI 3 · Incidencias atendidas dentro del plazo</div>
         <div class="valor">${k.pct_en_plazo ?? '—'}<small>%</small></div>
-        ${meta(k.pct_en_plazo, k.meta_en_plazo)}</div>
-      <div class="kpi"><div class="nombre">Satisfacción del cliente · atención en general (encuesta opcional)</div>
+        ${meta(k.pct_en_plazo, k.meta_en_plazo)}${variacion(k.pct_en_plazo, a.pct_en_plazo, 'pts')}</div>
+      <div class="kpi"><div class="nombre">Alumbrado público fuera de plazo (DAFP · Osinergmin)</div>
+        <div class="valor">${r.dafp_pct ?? '—'}<small>%</small></div>
+        ${r.dafp_pct == null ? '<div class="meta muted">Sin denuncias en el periodo</div>' : `<div class="meta ${r.dafp_pct <= r.tolerancia ? 'cumple' : 'nocumple'}">${icono(r.dafp_pct <= r.tolerancia ? 'ok' : 'x')} Tolerancia ≤ ${r.tolerancia}% · ${r.fuera_de_plazo} de ${r.denuncias_ap} denuncias</div>`}
+        ${variacion(r.dafp_pct, d.anterior ? d.anterior.dafp_pct : null, 'pts', false)}</div>
+      <div class="kpi"><div class="nombre">Satisfacción del cliente (encuesta opcional)</div>
         <div class="valor">${k.satisfaccion_promedio ?? '—'}<small> / 5 ★</small></div>
-        ${k.pct_satisfechos == null ? '<div class="meta muted">Sin encuestas en el periodo</div>' : `<div class="meta ${k.pct_satisfechos >= k.meta_satisfaccion ? 'cumple' : 'nocumple'}">${icono(k.pct_satisfechos >= k.meta_satisfaccion ? 'ok' : 'x')} ${k.pct_satisfechos}% satisfechos (4 o 5 ★) · meta ≥ ${k.meta_satisfaccion}%</div>`}</div>
+        ${k.pct_satisfechos == null ? '<div class="meta muted">Sin encuestas en el periodo</div>' : `<div class="meta ${k.pct_satisfechos >= k.meta_satisfaccion ? 'cumple' : 'nocumple'}">${icono(k.pct_satisfechos >= k.meta_satisfaccion ? 'ok' : 'x')} ${k.pct_satisfechos}% satisfechos · meta ≥ ${k.meta_satisfaccion}%</div>`}
+        ${variacion(k.pct_satisfechos, a.pct_satisfechos, 'pts')}</div>
       <div class="kpi"><div class="nombre">Incidencias abiertas ahora en el periodo</div>
         <div class="valor">${t.abiertas}</div>
-        <div class="meta ${t.vencidas ? 'nocumple' : 'cumple'}">${icono(t.vencidas ? 'x' : 'ok')} ${t.vencidas} vencida(s)</div></div>
+        <div class="meta ${t.vencidas ? 'nocumple' : 'cumple'}">${icono(t.vencidas ? 'x' : 'ok')} ${t.vencidas} vencida(s) · ${t.por_validar} por validar</div></div>
     </div>
     <div class="totales">
       <span><b>${t.reportes}</b> reportes de clientes</span>
       <span><b>${t.incidencias}</b> incidencias</span>
-      <span><b>${t.duplicados}</b> duplicados agrupados (${k.pct_reportes_duplicados ?? 0}% de los reportes; ${t.duplicados_auto} automáticos, ${t.duplicados_manual} por fusión manual)</span>
+      <span><b>${t.duplicados}</b> duplicados agrupados (${k.pct_reportes_duplicados ?? 0}% de los reportes; ${t.duplicados_auto} automáticos, ${t.duplicados_manual} a mano)</span>
       <span><b>${t.solucionadas}</b> con servicio restablecido, <b>${t.en_plazo}</b> en plazo</span>
-      <span><b>${t.anuladas}</b> anuladas</span>
-      <span><b>${t.por_validar}</b> por validar</span>
       <span><b>${t.reabiertas}</b> reabiertas por el cliente</span>
-      <span><b>${t.confirmaciones_si}</b> clientes confirmaron que volvió el servicio${t.confirmaciones_no ? `, <b>${t.confirmaciones_no}</b> dijeron que no` : ''}</span>
+      <span><b>${t.anuladas}</b> anuladas</span>
     </div>
+
+    <div class="tarjeta alertas"><h3>Puntos de atención</h3>
+      ${alertas.length ? `<ul>${alertas.map((x) => `<li>${x}</li>`).join('')}</ul>` : '<p class="muted sin-margen">Todos los indicadores del periodo están dentro de sus metas.</p>'}</div>
+
     <div class="graficos">
-      <div class="tarjeta"><h3>Atendidas en plazo por semana</h3><p class="muted peq">Porcentaje de incidencias solucionadas dentro del plazo. Línea punteada: meta de 90%.</p><div id="g-tendencia"></div></div>
-      <div class="tarjeta"><h3>Reportes por distrito o zona</h3><p class="muted peq">Las 12 zonas con más reportes.</p>
-        <div class="barras">${d.por_zona.slice(0, 12).map((z) => `<div class="barra-fila" data-tip="${esc(z.nombre)}: ${z.reportes} reportes, ${z.incidencias} incidencias, ${z.pct_en_plazo ?? '—'}% en plazo"><span class="n">${esc(z.nombre)}</span><span class="pista"><span class="relleno" data-w="${(100 * z.reportes / maxZona).toFixed(1)}"></span></span><span class="v">${z.reportes}</span></div>`).join('') || '<p class="muted">Sin datos.</p>'}</div></div>
+      <div class="tarjeta"><h3>Atendidas en plazo por semana</h3><p class="muted peq">Porcentaje de incidencias restablecidas dentro del plazo. Línea punteada: meta de ${k.meta_en_plazo}%.</p><div id="g-tendencia"></div></div>
+      <div class="tarjeta"><h3>Dónde se va el tiempo</h3><p class="muted peq">Horas promedio de cada etapa, hasta el restablecimiento. Si crece el despacho, faltan cuadrillas libres o se demora la asignación; si crece el traslado, las bases están lejos.</p>
+        <div class="leyenda-etapas"><span><i class="seg-despacho"></i>Despacho (reporte → orden)</span><span><i class="seg-traslado"></i>Traslado (orden → llegada)</span><span><i class="seg-reparacion"></i>Reparación (llegada → restablecido)</span></div>
+        <div class="etapas">${filaEtapas(tg, 'Todas', maxEtapa)}${d.tiempos.por_tipo.map((x) => filaEtapas(x, x.tipo, maxEtapa)).join('')}</div></div>
+      <div class="tarjeta ancho-completo"><h3>Comparación por unidad de negocio</h3><p class="muted peq">Los reportes por cada 10 mil clientes permiten comparar unidades de distinto tamaño (clientes al cierre de 2025, Memoria Anual).</p>
+        <div class="tabla-env"><table><thead><tr><th>Unidad de negocio</th><th class="num">Clientes</th><th class="num">Incidencias</th><th class="num">Reportes</th><th class="num">Reportes por 10 mil clientes</th><th class="num">Tiempo medio</th><th class="num">En plazo</th><th class="num">Satisfacción</th></tr></thead><tbody>
+        ${d.por_unidad.map((u) => `<tr><td>${esc(u.unidad)}</td><td class="num">${u.clientes ? u.clientes.toLocaleString('es-PE') : '—'}</td><td class="num">${u.incidencias}</td><td class="num">${u.reportes}</td><td class="num"><b>${u.reportes_10mil ?? '—'}</b></td><td class="num">${u.tiempo_medio_h == null ? '—' : `${u.tiempo_medio_h} h`}</td><td class="num ${pctCls(u.pct_en_plazo, k.meta_en_plazo)}">${u.pct_en_plazo ?? '—'}%</td><td class="num">${u.satisfaccion ?? '—'} ★</td></tr>`).join('')}
+        </tbody></table></div></div>
+      <div class="tarjeta ancho-completo"><h3>Desempeño por empresa contratista</h3><p class="muted peq">Órdenes de trabajo de las incidencias del periodo, por empresa. Insumo para la evaluación de los contratos de atención en campo.</p>
+        <div class="tabla-env"><table><thead><tr><th>Empresa</th><th class="num">Cuadrillas</th><th class="num">Órdenes</th><th class="num">En plazo</th><th class="num">Llegada media</th><th class="num">Devueltas por el supervisor</th><th class="num">Reabiertas por el cliente</th><th class="num">Satisfacción</th><th class="num">Satisfechos</th></tr></thead><tbody>
+        ${d.por_empresa.map((e) => `<tr><td>${esc(e.empresa)}</td><td class="num">${e.cuadrillas}</td><td class="num">${e.ordenes}</td><td class="num ${pctCls(e.pct_en_plazo, k.meta_en_plazo)}">${e.pct_en_plazo ?? '—'}%</td><td class="num">${e.llegada_h == null ? '—' : `${e.llegada_h} h`}</td><td class="num">${e.devoluciones}</td><td class="num">${e.rechazadas_cliente}</td><td class="num">${e.satisfaccion ?? '—'} ★<br><span class="muted peq">${e.encuestas} encuesta(s)</span></td><td class="num ${e.encuestas >= MIN_ENCUESTAS_ALERTA ? pctCls(e.pct_satisfechos, k.meta_satisfaccion) : ''}">${e.pct_satisfechos ?? '—'}%</td></tr>`).join('') || '<tr><td colspan="9" class="muted">Sin órdenes en el periodo.</td></tr>'}
+        </tbody></table></div></div>
       <div class="tarjeta"><h3>Por tipo de incidencia</h3>
         <div class="tabla-env"><table><thead><tr><th>Tipo</th><th class="num">Incid.</th><th class="num">Reportes</th><th class="num">T. medio</th><th class="num">En plazo</th><th class="num">Abiertas</th></tr></thead><tbody>
-        ${d.por_tipo.map((x) => `<tr><td>${esc(x.nombre)}</td><td class="num">${x.incidencias}</td><td class="num">${x.reportes}</td><td class="num">${x.tiempo_medio_h == null ? '—' : `${x.tiempo_medio_h} h`}</td><td class="num ${x.pct_en_plazo != null && x.pct_en_plazo < 90 ? 'vencida' : ''}">${x.pct_en_plazo ?? '—'}%</td><td class="num">${x.abiertas}${x.vencidas ? ` <span class="vencida">(${x.vencidas} venc.)</span>` : ''}</td></tr>`).join('')}
+        ${d.por_tipo.map((x) => `<tr><td>${esc(x.nombre)}</td><td class="num">${x.incidencias}</td><td class="num">${x.reportes}</td><td class="num">${x.tiempo_medio_h == null ? '—' : `${x.tiempo_medio_h} h`}</td><td class="num ${pctCls(x.pct_en_plazo, k.meta_en_plazo)}">${x.pct_en_plazo ?? '—'}%</td><td class="num">${x.abiertas}${x.vencidas ? ` <span class="vencida">(${x.vencidas} venc.)</span>` : ''}</td></tr>`).join('')}
         </tbody></table></div></div>
+      <div class="tarjeta"><h3>Reportes por distrito o zona</h3><p class="muted peq">Las 10 zonas con más reportes.</p>
+        <div class="barras">${d.por_zona.slice(0, 10).map((z) => `<div class="barra-fila" data-tip="${esc(z.nombre)}: ${z.reportes} reportes, ${z.incidencias} incidencias, ${z.pct_en_plazo ?? '—'}% en plazo"><span class="n">${esc(z.nombre)}</span><span class="pista"><span class="relleno" data-w="${(100 * z.reportes / maxZona).toFixed(1)}"></span></span><span class="v">${z.reportes}</span></div>`).join('') || '<p class="muted">Sin datos.</p>'}</div></div>
       <div class="tarjeta"><h3>Reportes por canal</h3>
         <div class="barras">${d.por_canal.map((x) => `<div class="barra-fila" data-tip="${esc(CANALES[x.canal] || x.canal)}: ${x.reportes} reportes"><span class="n">${esc(CANALES[x.canal] || x.canal)}</span><span class="pista"><span class="relleno" data-w="${(100 * x.reportes / maxCanal).toFixed(1)}"></span></span><span class="v">${x.reportes}</span></div>`).join('') || '<p class="muted">Sin datos.</p>'}</div>
-        <p class="muted peq mt-s">Los canales Teléfono, Oficina y WhatsApp los registra el personal de Atención al Cliente.</p></div>
+        <p class="muted peq mt-s">Teléfono, Oficina y WhatsApp los registra Atención al Cliente: el canal digital no deja fuera a quien no usa internet.</p></div>
       <div class="tarjeta"><h3>Encuesta de satisfacción</h3>
-        <p class="muted peq">${d.satisfaccion.encuestas} encuesta(s) respondida(s)${d.satisfaccion.pct_respuesta != null ? ` · ${d.satisfaccion.pct_respuesta}% de los clientes con el servicio restablecido` : ''}. Responder es opcional.</p>
+        <p class="muted peq">${d.satisfaccion.encuestas} encuesta(s)${d.satisfaccion.pct_respuesta != null ? ` · respondió el ${d.satisfaccion.pct_respuesta}% de los clientes con el servicio restablecido` : ''}. Es opcional.</p>
         <p class="peq sin-margen"><b>Atención en general</b></p>
         <div class="barras">${d.satisfaccion.distribucion.map((x) => `<div class="barra-fila" data-tip="${x.estrellas} estrella(s): ${x.encuestas} encuesta(s)"><span class="n">${'★'.repeat(x.estrellas)}</span><span class="pista"><span class="relleno" data-w="${(100 * x.encuestas / maxEstrellas).toFixed(1)}"></span></span><span class="v">${x.encuestas}</span></div>`).join('')}</div>
-        <p class="mt-s">Rapidez de la atención: <b>${d.satisfaccion.rapidez_promedio ?? '—'}</b> / 5 ★</p></div>
-      <div class="tarjeta"><h3>Satisfacción por cuadrilla</h3><p class="muted peq">Calidad del servicio de cada cuadrilla, propia o contratista, según los clientes que atendió. Cuadrillas con 3 o más encuestas.</p>
-        <div class="tabla-env"><table><thead><tr><th>Cuadrilla</th><th class="num">Encuestas</th><th class="num">Atención</th><th class="num">Rapidez</th><th class="num">Satisfechos</th></tr></thead><tbody>
-        ${d.satisfaccion.por_cuadrilla.filter((c) => c.encuestas >= 3).map((c) => `<tr><td><span class="mono">${esc(c.cuadrilla)}</span><br><span class="muted peq">${esc(c.responsable || '')}</span></td><td class="num">${c.encuestas}</td><td class="num">${c.promedio ?? '—'} ★</td><td class="num">${c.rapidez ?? '—'} ★</td><td class="num ${c.pct_satisfechos != null && c.pct_satisfechos < k.meta_satisfaccion ? 'vencida' : ''}">${c.pct_satisfechos ?? '—'}%</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Sin encuestas suficientes en el periodo.</td></tr>'}
-        </tbody></table></div></div>
-    </div>`;
+        <p class="mt-s sin-margen">Rapidez de la atención: <b>${d.satisfaccion.rapidez_promedio ?? '—'}</b> / 5 ★</p></div>
+      <details class="tarjeta ancho-completo sin-imprimir"><summary><b>Detalle de satisfacción por cuadrilla</b> <span class="muted peq">(cuadrillas con 3 o más encuestas)</span></summary>
+        <div class="tabla-env mt-s"><table><thead><tr><th>Cuadrilla</th><th>Responsable</th><th class="num">Encuestas</th><th class="num">Atención</th><th class="num">Rapidez</th><th class="num">Satisfechos</th></tr></thead><tbody>
+        ${d.satisfaccion.por_cuadrilla.filter((c) => c.encuestas >= 3).map((c) => `<tr><td class="mono">${esc(c.cuadrilla)}</td><td class="peq">${esc(c.responsable || '')}</td><td class="num">${c.encuestas}</td><td class="num">${c.promedio ?? '—'} ★</td><td class="num">${c.rapidez ?? '—'} ★</td><td class="num ${pctCls(c.pct_satisfechos, k.meta_satisfaccion)}">${c.pct_satisfechos ?? '—'}%</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Sin encuestas suficientes en el periodo.</td></tr>'}
+        </tbody></table></div></details>
+    </div>
+    <p class="solo-imprimir muted peq">Fuente: ENSA Reporta (KPI del P01) · Memoria Anual 2025 (SAIDI, SAIFI, ISCAL, clientes por unidad) · Procedimiento N° 094-2017-OS/CD (DAFP). Para el Comité de Gobierno Digital.<br>Datos de demostración generados para el piloto: las empresas contratistas, el personal y los clientes son ficticios.</p>`;
   anchos(cont);
   graficoTendencia($('#g-tendencia'), d.tendencia, k.meta_en_plazo);
   activarTooltips(cont);
@@ -323,7 +425,7 @@ function graficoTendencia(cont, datos, metaV) {
     <text x="${W - m.r}" y="${y(metaV) - 5}" text-anchor="end">meta ${metaV}%</text>
     <polyline fill="none" stroke="#23609e" stroke-width="2" stroke-linejoin="round" points="${pts.map((p, i) => `${x(i)},${y(p.pct_en_plazo)}`).join(' ')}"/>
     ${pts.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.pct_en_plazo)}" r="4.5" fill="#23609e" stroke="#fff" stroke-width="2"/><circle cx="${x(i)}" cy="${y(p.pct_en_plazo)}" r="14" fill="transparent" data-tip="Semana del ${etiqueta(p.semana)}: ${p.pct_en_plazo}% en plazo · ${p.incidencias} incidencias · tiempo medio ${p.tiempo_medio_h} h"/>`).join('')}
-    ${pts.map((p, i) => (i % Math.ceil(pts.length / 7) === 0 || i === pts.length - 1 ? `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${etiqueta(p.semana)}</text>` : '')).join('')}
+    ${pts.map((p, i) => (i % Math.ceil(pts.length / 7) === 0 || i === pts.length - 1 ? `<text x="${x(i)}" y="${H - 8}" text-anchor="${i === pts.length - 1 ? 'end' : 'middle'}">${etiqueta(p.semana)}</text>` : '')).join('')}
   </svg>`;
 }
 

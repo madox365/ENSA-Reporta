@@ -182,7 +182,7 @@ test('CP-11 Flujo completo: orden de trabajo, en camino con hora estimada, en el
   assert.ok(cand.cuerpo.every((c) => c.codigo.startsWith('EM-') || c.codigo.startsWith('LE-')), 'solo cuadrillas de emergencias');
   assert.equal(cand.cuerpo[0].misma_unidad, true);
   assert.equal(cand.cuerpo[0].estado, 'DISPONIBLE');
-  assert.ok(cand.cuerpo.some((c) => c.tipo === 'CONTRATISTA' && /demo/.test(c.empresa)), 'muestra la empresa contratista');
+  assert.ok(cand.cuerpo.some((c) => c.tipo === 'CONTRATISTA' && /S.A.C./.test(c.empresa)), 'muestra la empresa contratista');
   assert.equal(typeof cand.cuerpo[0].eta_min, 'number');
 
   const em = cuadrillaId('EM-CH01');
@@ -211,7 +211,7 @@ test('CP-11 Flujo completo: orden de trabajo, en camino con hora estimada, en el
   let c = await pedir('/api/publico/consulta', { metodo: 'POST', datos: { codigo: a.cuerpo.numero_seguimiento, ultimos: '0001' } });
   assert.equal(c.cuerpo.estado, 'EN_CAMINO');
   assert.equal(c.cuerpo.cuadrilla.codigo, 'EM-CH01');
-  assert.match(c.cuerpo.cuadrilla.responsable, /Contratista de ENSA: .*demo/);
+  assert.match(c.cuerpo.cuadrilla.responsable, /Contratista de ENSA: .*S.A.C./);
   assert.ok(c.cuerpo.cuadrilla.hora_estimada_llegada);
   assert.ok(!JSON.stringify(c.cuerpo).match(/"lat"|"lng"/), 'no expone la ubicación de la cuadrilla');
   const sms = db.uno("SELECT n.mensaje FROM notificacion n JOIN reporte r ON r.id = n.reporte_id WHERE r.codigo = ? AND n.mensaje LIKE '%en camino%'", a.cuerpo.numero_seguimiento);
@@ -399,7 +399,7 @@ test('CP-20 Alumbrado público: lo programa el supervisor de Alumbrado, no el Ce
   const r = await pedir(`/api/incidencias/${id}/asignar`, { metodo: 'POST', ...alp, datos: { cuadrilla_id: ap } });
   assert.equal(r.estado, 200);
   const cu = (await pedir('/api/cuadrillas', alp)).cuerpo.find((x) => x.codigo === 'AP-SU01');
-  assert.equal(cu.tipo, 'CONTRATISTA'); assert.match(cu.empresa, /Sucursales.*demo/);
+  assert.equal(cu.tipo, 'CONTRATISTA'); assert.match(cu.empresa, /Sucursales/);
 });
 
 test('CP-24 Encuesta de satisfacción totalmente opcional: estrellas de atención y rapidez, una vez por reporte, y KPI en el tablero', async () => {
@@ -488,6 +488,16 @@ test('CP-15 Tablero: calcula los tres KPI del PETI y exporta CSV', async () => {
   for (const c of ['tiempo_medio_atencion_h', 'pct_en_plazo', 'pct_duplicados_agrupados_auto']) assert.equal(typeof k[c], 'number', c);
   assert.ok(k.pct_en_plazo >= 0 && k.pct_en_plazo <= 100);
   assert.equal(k.meta_en_plazo, 90);
+  // Vista gerencial: objetivos del PETI, indicador regulatorio, unidades, contratistas, etapas y comparación
+  const d = r.cuerpo;
+  assert.deepEqual(d.estrategicos.map((e) => e.codigo), ['SAIDI', 'SAIFI', 'ISCAL']);
+  assert.equal(d.regulatorio.tolerancia, 1.1);
+  assert.ok(d.regulatorio.dafp_pct == null || (d.regulatorio.dafp_pct >= 0 && d.regulatorio.dafp_pct <= 100));
+  assert.equal(d.por_unidad.length, 3);
+  assert.ok(d.por_unidad.every((u) => u.clientes > 100000 && typeof u.reportes_10mil === 'number'));
+  assert.ok(d.por_empresa.some((e) => e.propia) && d.por_empresa.some((e) => /S.A.C./.test(e.empresa)));
+  for (const c of ['despacho_h', 'traslado_h', 'reparacion_h']) assert.equal(typeof d.tiempos.general[c], 'number', c);
+  assert.ok(d.anterior && d.anterior.periodo.hasta < d.periodo.desde, 'compara con el periodo anterior');
   const csv = await pedir('/api/indicadores/csv', ger);
   assert.equal(csv.estado, 200);
   assert.ok(csv.cuerpo.split('\n')[0].includes('codigo;tipo;unidad'));

@@ -11,6 +11,24 @@ const META_EN_PLAZO = 90;
 const META_SATISFACCION = 80;
 const META_DUPLICADOS = 100;
 
+// Indicadores estratégicos del PETI (KGI): se miden fuera del sistema y se actualizan una vez al año.
+// Fuente: Memoria Anual 2025 de ENSA; metas: PETI (OTI 2 y OTI 4), alineadas al PEI (OEI 6 y OEI 2).
+const ESTRATEGICOS = [
+  { codigo: 'SAIDI', nombre: 'Duración de las interrupciones (SAIDI)', unidad: 'h', valor: 7.14, anio: 2025, meta: 6.41, sentido: 'menor',
+    plazo: 'Dic-2028', alineacion: 'OEI 6 · OTI 2', fuente: 'Memoria Anual 2025 · INCIDENSA', aporte: 'El P01 aporta con el tiempo hasta el restablecimiento (KPI 1).' },
+  { codigo: 'SAIFI', nombre: 'Frecuencia de las interrupciones (SAIFI)', unidad: 'veces', valor: 2.61, anio: 2025, meta: 2.91, sentido: 'menor',
+    plazo: 'Dic-2028', alineacion: 'OEI 6 · OTI 2', fuente: 'Memoria Anual 2025 · INCIDENSA', aporte: 'Se mantiene dentro de la meta.' },
+  { codigo: 'ISCAL', nombre: 'Satisfacción con la calidad percibida (ISCAL)', unidad: 'pts', valor: 52.8, anio: 2025, meta: 63.0, sentido: 'mayor',
+    plazo: 'Dic-2028', alineacion: 'OEI 2 · OTI 4', fuente: 'Memoria Anual 2025 · encuesta ISCAL', aporte: 'El P01 aporta con el seguimiento al cliente y la encuesta de satisfacción.' },
+];
+
+// Clientes por unidad de negocio al cierre de 2025 (Memoria Anual 2025), para comparar unidades de distinto tamaño
+const CLIENTES_UNIDAD = { CHI: 205748, SUC: 160305, CAJ: 130266 };
+
+// Denuncias de alumbrado público atendidas fuera de plazo (DAFP), Procedimiento N° 094-2017-OS/CD de Osinergmin.
+// Se reporta por trimestre; tolerancia 1.1%. Valores de ENSA en 2025 (Memoria Anual 2025): 1.07%, 0.81%, 0.76%, 0.75%.
+const TOLERANCIA_DAFP = 1.1;
+
 function rango(f) {
   const hoy = new Date(ahora().getTime() - 5 * 3600e3).toISOString().slice(0, 10); // fecha en Lima
   const hasta = f.hasta || hoy;
@@ -26,14 +44,14 @@ const prom = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length 
 const pct = (a, b) => (b ? (100 * a) / b : null);
 const r1 = (x) => (x == null ? null : Math.round(x * 10) / 10);
 
-function calcular(f = {}) {
+function calcularPeriodo(f = {}) {
   const { desde, hasta, desdeIso, hastaIso } = rango(f);
   const cond = ['i.fecha_registro >= ?', 'i.fecha_registro < ?', 'i.fusionada_en_id IS NULL'];
   const p = [desdeIso, hastaIso];
   if (f.unidad_id) { cond.push('z.unidad_negocio_id = ?'); p.push(Number(f.unidad_id)); }
   if (f.tipo_id) { cond.push('i.tipo_id = ?'); p.push(Number(f.tipo_id)); }
   const incs = db.todos(
-    `SELECT i.*, t.nombre AS tipo, z.nombre AS zona, u.nombre AS unidad
+    `SELECT i.*, t.nombre AS tipo, t.codigo AS tipo_codigo, z.nombre AS zona, u.nombre AS unidad, u.codigo AS unidad_codigo
        FROM incidencia i JOIN tipo_incidencia t ON t.id = i.tipo_id JOIN zona z ON z.id = i.zona_id
        JOIN unidad_negocio u ON u.id = z.unidad_negocio_id
       WHERE ${cond.join(' AND ')}`, ...p,
@@ -42,7 +60,8 @@ function calcular(f = {}) {
   if (f.unidad_id) { condR.push('z.unidad_negocio_id = ?'); pR.push(Number(f.unidad_id)); }
   if (f.tipo_id) { condR.push('i.tipo_id = ?'); pR.push(Number(f.tipo_id)); }
   const reps = db.todos(
-    `SELECT r.canal, r.es_duplicado, r.tipo_agrupacion, r.confirmacion, i.estado AS estado_incidencia FROM reporte r JOIN incidencia i ON i.id = r.incidencia_id
+    `SELECT r.canal, r.es_duplicado, r.tipo_agrupacion, r.confirmacion, i.estado AS estado_incidencia, t.codigo AS tipo_codigo,
+            i.fecha_limite, i.fecha_solucion FROM reporte r JOIN incidencia i ON i.id = r.incidencia_id JOIN tipo_incidencia t ON t.id = i.tipo_id
        JOIN zona z ON z.id = i.zona_id WHERE ${condR.join(' AND ')}`, ...pR,
   );
 
@@ -108,8 +127,74 @@ function calcular(f = {}) {
   const canales = {};
   for (const r of reps) canales[r.canal] = (canales[r.canal] || 0) + 1;
 
+  // Dónde se pierde el tiempo: despacho (registro → orden), traslado (orden → llegada) y reparación (llegada → restablecido)
+  const etapas = (lista) => {
+    const comp = lista.filter((i) => conSolucion(i) && i.fecha_asignacion && i.fecha_atencion);
+    const d = comp.map((i) => horasEntre(i.fecha_registro, i.fecha_asignacion));
+    const t = comp.map((i) => horasEntre(i.fecha_asignacion, i.fecha_atencion));
+    const r = comp.map((i) => horasEntre(i.fecha_atencion, i.fecha_solucion));
+    return { incidencias: comp.length, despacho_h: r1(prom(d)), traslado_h: r1(prom(t)), reparacion_h: r1(prom(r)) };
+  };
+  const tiposVistos = [...new Set(validas.map((i) => i.tipo))];
+
+  // Comparación por unidad de negocio, con reportes por cada 10 mil clientes
+  const porUnidad = db.todos('SELECT id, codigo, nombre FROM unidad_negocio ORDER BY id').map((u) => {
+    const lista = validas.filter((i) => i.unidad_codigo === u.codigo);
+    const sol = lista.filter(conSolucion);
+    const nRep = lista.reduce((a, i) => a + i.cantidad_reportes, 0);
+    const enc = encuestas.filter((e) => lista.some((i) => i.id === e.incidencia_id) && e.general != null);
+    const clientes = CLIENTES_UNIDAD[u.codigo] || null;
+    return {
+      unidad: u.nombre.replace('Unidad de Negocio ', ''), codigo: u.codigo, clientes, incidencias: lista.length, reportes: nRep,
+      reportes_10mil: clientes ? r1((nRep * 10000) / clientes) : null,
+      tiempo_medio_h: r1(prom(sol.map((i) => horasEntre(i.fecha_registro, i.fecha_solucion)))),
+      pct_en_plazo: r1(pct(sol.filter((i) => i.fecha_solucion <= i.fecha_limite).length, sol.length)),
+      satisfaccion: r1(prom(enc.map((e) => e.general))),
+    };
+  }).filter((u) => !f.unidad_id || u.incidencias > 0);
+
+  // Desempeño por empresa (contratistas y personal propio): órdenes de trabajo de las incidencias del periodo
+  const ordenes = db.todos(
+    `SELECT ot.*, c.tipo AS cuadrilla_tipo, em.nombre AS empresa, i.fecha_limite, i.fecha_registro AS inc_registro
+       FROM orden_trabajo ot JOIN incidencia i ON i.id = ot.incidencia_id JOIN zona z ON z.id = i.zona_id
+       JOIN cuadrilla c ON c.id = ot.cuadrilla_id LEFT JOIN empresa_contratista em ON em.id = c.empresa_id
+      WHERE ${cond.join(' AND ')} AND ot.estado <> 'CANCELADA'`, ...p,
+  );
+  const porEmpresa = new Map();
+  for (const o of ordenes) {
+    const k = o.cuadrilla_tipo === 'PROPIA' ? 'Personal propio de ENSA' : o.empresa;
+    if (!porEmpresa.has(k)) porEmpresa.set(k, { empresa: k, propia: o.cuadrilla_tipo === 'PROPIA', ordenes: [], cuadrillas: new Set() });
+    const g = porEmpresa.get(k); g.ordenes.push(o); g.cuadrillas.add(o.cuadrilla_id);
+  }
+  const por_empresa = [...porEmpresa.values()].map((g) => {
+    const cerradas = g.ordenes.filter((o) => o.fecha_restablecida);
+    const enc = encuestas.filter((e) => g.ordenes.some((o) => o.id === e.orden_trabajo_id) && e.general != null);
+    return {
+      empresa: g.empresa, propia: g.propia, cuadrillas: g.cuadrillas.size, ordenes: g.ordenes.length, restablecidas: cerradas.length,
+      pct_en_plazo: r1(pct(cerradas.filter((o) => o.fecha_restablecida <= o.fecha_limite).length, cerradas.length)),
+      llegada_h: r1(prom(g.ordenes.filter((o) => o.fecha_llegada).map((o) => horasEntre(o.fecha_asignacion, o.fecha_llegada)))),
+      devoluciones: g.ordenes.reduce((a, o) => a + (o.devoluciones || 0), 0),
+      rechazadas_cliente: g.ordenes.filter((o) => o.estado === 'RECHAZADA').length,
+      satisfaccion: r1(prom(enc.map((e) => e.general))),
+      pct_satisfechos: r1(pct(enc.filter((e) => e.general >= 4).length, enc.length)),
+      encuestas: enc.length,
+    };
+  }).sort((a, b) => b.ordenes - a.ordenes);
+
+  // DAFP: denuncias (reportes) de alumbrado público cuya falla se atendió fuera de plazo o sigue abierta vencida
+  const ap = reps.filter((r) => r.tipo_codigo === 'ALUMBRADO' && r.estado_incidencia !== 'ANULADA');
+  const apFuera = ap.filter((r) => (r.fecha_solucion ? r.fecha_solucion > r.fecha_limite : r.fecha_limite < ahoraIso));
+
   return {
     periodo: { desde, hasta },
+    estrategicos: ESTRATEGICOS,
+    regulatorio: {
+      dafp_pct: r1(pct(apFuera.length, ap.length)), denuncias_ap: ap.length, fuera_de_plazo: apFuera.length,
+      tolerancia: TOLERANCIA_DAFP, norma: 'Procedimiento N° 094-2017-OS/CD (Osinergmin)', referencia_2025: [1.07, 0.81, 0.76, 0.75],
+    },
+    tiempos: { general: etapas(validas), por_tipo: tiposVistos.map((t) => ({ tipo: t, ...etapas(validas.filter((i) => i.tipo === t)) })).sort((a, b) => b.incidencias - a.incidencias) },
+    por_unidad: porUnidad,
+    por_empresa,
     kpi: {
       tiempo_medio_atencion_h: r1(prom(tAtencion)),
       tiempo_medio_respuesta_h: r1(prom(tRespuesta)),
@@ -158,6 +243,29 @@ function calcular(f = {}) {
     tendencia: [...semanas.values()].sort((a, b) => a.semana.localeCompare(b.semana))
       .map((s) => ({ semana: s.semana, incidencias: s.incidencias, pct_en_plazo: r1(pct(s.plazo, s.sol)), tiempo_medio_h: r1(prom(s.horas)) })),
   };
+}
+
+// Periodo con el que se compara: si se eligió un mes (completo o en curso), el mes calendario anterior;
+// en otro caso, los mismos días justo antes del periodo
+function periodoAnterior(desde, hasta) {
+  const dia = (s) => Date.parse(`${s}T00:00:00Z`);
+  const fecha = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const hastaAnt = fecha(dia(desde) - 864e5);
+  if (desde.endsWith('-01') && desde.slice(0, 7) === hasta.slice(0, 7)) {
+    return { desde: `${hastaAnt.slice(0, 7)}-01`, hasta: hastaAnt, mes: true };
+  }
+  const dias = Math.round((dia(hasta) - dia(desde)) / 864e5) + 1;
+  return { desde: fecha(dia(hastaAnt) - (dias - 1) * 864e5), hasta: hastaAnt, mes: false };
+}
+
+// Indicadores del periodo con la comparación contra el periodo anterior
+function calcular(f = {}) {
+  const actual = calcularPeriodo(f);
+  const previo = periodoAnterior(actual.periodo.desde, actual.periodo.hasta);
+  const ant = calcularPeriodo({ ...f, desde: previo.desde, hasta: previo.hasta });
+  actual.anterior = { periodo: ant.periodo, es_mes: previo.mes, kpi: ant.kpi,
+    totales: { reportes: ant.totales.reportes, incidencias: ant.totales.incidencias }, dafp_pct: ant.regulatorio.dafp_pct };
+  return actual;
 }
 
 // Exportación CSV para el reporte mensual de indicadores (actividad 19 del roadmap)

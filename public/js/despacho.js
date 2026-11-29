@@ -159,7 +159,7 @@ async function vCuadrillas() {
     </form>
     <div class="tarjeta tabla-env" id="cu-lista"><p class="muted">Cargando…</p></div>
     <div class="tarjeta tabla-env"><h2>Empresas contratistas</h2>
-      <p class="muted peq">Empresas con contrato vigente para emergencias, mantenimiento de redes y alumbrado público. Los nombres de esta demostración son ficticios.</p>
+      <p class="muted peq">Empresas con contrato vigente para emergencias, mantenimiento de redes y alumbrado público.</p>
       <table><thead><tr><th>Empresa</th><th>Servicio contratado</th><th>Contrato</th><th>Vigencia</th></tr></thead><tbody>
       ${c.empresas.map((e) => `<tr><td><b>${esc(e.nombre)}</b>${e.ruc ? `<br><span class="mono peq">RUC ${esc(e.ruc)}</span>` : ''}</td><td class="peq">${esc(e.servicio)}</td><td class="peq">${esc(e.contrato || '—')}</td><td class="peq">${esc(e.vigencia_hasta || '—')}</td></tr>`).join('')}
       </tbody></table></div>

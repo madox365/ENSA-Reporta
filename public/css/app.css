@@ -210,8 +210,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .kpi .meta svg { width: 14px; height: 14px; }
 .totales { display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; font-size: .88rem; color: var(--tinta-2); margin-bottom: 1rem; }
 .totales b { color: var(--tinta); font-variant-numeric: tabular-nums; }
-.graficos { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-@media (max-width: 1100px) { .graficos { grid-template-columns: 1fr; } }
+.graficos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+@media (max-width: 1100px) { .graficos { grid-template-columns: minmax(0, 1fr); } }
 .barras { display: grid; gap: .35rem; }
 .barra-fila { display: grid; grid-template-columns: 150px 1fr 48px; gap: .6rem; align-items: center; font-size: .84rem; }
 .barra-fila .pista { display: block; height: 14px; position: relative; }
@@ -292,3 +292,57 @@ svg.i { width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; }
 .estrellas-fijas { color: #f2a900; letter-spacing: .05em; }
 .estrellas-fijas .apagadas { color: #c9d1dc; }
 @media (max-width: 420px) { .encuesta .encuesta-fila { grid-template-columns: 1fr; } .encuesta .encuesta-fila [data-texto] { grid-column: 1; text-align: left; } }
+
+/* Tablero gerencial: objetivos del PETI, variaciones, puntos de atención, etapas del tiempo y reporte impreso */
+.seccion-t { font-size: 1rem; color: var(--azul-900); margin: 1.1rem 0 .55rem; }
+.estrategicos { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .8rem; margin-bottom: .4rem; }
+.kgi { background: var(--azul-50); border: 1px solid var(--azul-100); border-left: 4px solid var(--azul-900); border-radius: var(--radio); padding: .75rem .9rem; display: grid; gap: .25rem; }
+.kgi .nombre { font-size: .8rem; font-weight: 700; color: var(--azul-900); }
+.kgi-valores { display: flex; align-items: center; gap: .6rem; }
+.kgi .valor { font-size: 1.6rem; font-weight: 800; color: var(--tinta); font-variant-numeric: tabular-nums; }
+.kgi .valor small { font-size: .85rem; font-weight: 600; color: var(--tinta-3); }
+.kgi .flecha { color: var(--tinta-3); font-size: 1.2rem; }
+.kgi .meta-kgi { font-size: .85rem; font-weight: 700; line-height: 1.2; }
+.kgi .cumple, .kgi .nocumple { display: flex; align-items: center; gap: .3rem; }
+.kgi .cumple { color: var(--ok); } .kgi .nocumple { color: var(--critico); }
+.kgi svg { width: 14px; height: 14px; }
+.kpi .variacion { font-size: .76rem; margin-top: .3rem; font-variant-numeric: tabular-nums; }
+.kpi .variacion.mejora { color: var(--ok); } .kpi .variacion.empeora { color: var(--critico); }
+.kpis.seis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 760px) { .kpis.seis { grid-template-columns: 1fr; } }
+.alertas { border-left: 4px solid var(--alerta); margin-bottom: 1rem; }
+.alertas h3 { margin-top: 0; }
+.alertas ul { margin: .2rem 0 0; padding-left: 1.2rem; display: grid; gap: .25rem; font-size: .9rem; }
+.ancho-completo { grid-column: 1 / -1; }
+.leyenda-etapas { display: flex; flex-wrap: wrap; gap: .3rem 1rem; font-size: .78rem; color: var(--tinta-2); margin: .3rem 0 .6rem; }
+.leyenda-etapas i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: .35rem; vertical-align: -1px; }
+.etapas { display: grid; gap: .45rem; }
+.etapa-fila { display: grid; grid-template-columns: 150px minmax(0, 1fr) 52px; gap: .6rem; align-items: center; font-size: .84rem; }
+.etapa-fila:first-child .n { font-weight: 700; }
+.etapa-pista { display: flex; height: 16px; gap: 2px; }
+.etapa-pista .seg { display: block; height: 16px; min-width: 2px; }
+.etapa-pista .seg:last-child { border-radius: 0 4px 4px 0; }
+.seg-despacho { background: #0072ce; } .seg-traslado { background: #e0922a; } .seg-reparacion { background: #7b4fb8; }
+.etapa-fila .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--tinta-2); }
+details.tarjeta summary { cursor: pointer; }
+.solo-imprimir { display: none; }
+@media print {
+  @page { size: A4; margin: 12mm; }
+  body { background: #fff; }
+  .barra, .menu, .sin-imprimir, .tooltip { display: none !important; }
+  .app { display: block; }
+  .principal { padding: 0; }
+  .solo-imprimir { display: block; }
+  .reporte-cab { border-bottom: 2px solid var(--azul-900); padding-bottom: .4rem; margin-bottom: .6rem; font-size: .9rem; }
+  .tarjeta, .kpi, .kgi { box-shadow: none; break-inside: avoid; }
+  .graficos { grid-template-columns: minmax(0, 1fr); }
+  .tabla-env { overflow: visible; }
+  .tabla-env table { width: 100%; }
+  .kpis, .kpis.seis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .estrategicos { grid-template-columns: repeat(3, 1fr); }
+  .barra-fila, .etapa-fila { grid-template-columns: 160px minmax(0, 1fr) 48px; font-size: .78rem; }
+  .barra-fila .pista, .etapa-pista { width: 100%; }
+  .cabecera h1, .periodo-txt { display: none; }
+  table { font-size: .75rem; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

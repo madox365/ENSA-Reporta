@@ -65,11 +65,13 @@ Los dos primeros comparten subestación: si ambos reportan un corte, el sistema 
 
 ### Cuadrillas de demostración
 
-14 cuadrillas en las tres unidades de negocio: de emergencias (`EM-…`), líneas energizadas (`LE-CH01`), alumbrado público (`AP-…`) y mantenimiento de redes (`MR-…`). Unas son propias de ENSA y otras de tres empresas contratistas **ficticias**, marcadas "(demo)". El usuario de cada jefe es `jefe.` + el código sin guion, en minúsculas (`EM-CH01` → `jefe.emch01`).
+14 cuadrillas en las tres unidades de negocio: de emergencias (`EM-…`), líneas energizadas (`LE-CH01`), alumbrado público (`AP-…`) y mantenimiento de redes (`MR-…`). Unas son propias de ENSA y otras de tres empresas contratistas **ficticias** (los nombres no son de empresas reales, aunque en la app ya no se marcan como demo). El usuario de cada jefe es `jefe.` + el código sin guion, en minúsculas (`EM-CH01` → `jefe.emch01`).
 
 Al iniciar, la demostración ya tiene trabajo en curso fuera del Cercado de Chiclayo: un corte por despachar en La Victoria, alumbrado por programar en Pimentel, un cable caído con la cuadrilla en camino en José Leonardo Ortiz y un corte restablecido por validar en Lambayeque. La cuadrilla `EM-CH01` queda libre para probar el caso del cliente con el suministro `10234567`.
 
 Al despachar, el sistema sugiere primero las cuadrillas de la especialidad que atiende ese tipo de falla (emergencias para cortes, luz baja y cables; alumbrado público; mantenimiento de redes para postes), luego por disponibilidad y distancia.
+
+**Tablero gerencial** (usuario `gerencia`, entra directo al tablero): objetivos estratégicos del PETI (SAIDI, SAIFI e ISCAL de la Memoria Anual 2025, con sus metas y la alineación OEI/OTI), los KPI del P01 con su variación frente al periodo anterior, el indicador regulatorio de denuncias de alumbrado atendidas fuera de plazo (DAFP, Procedimiento N° 094-2017-OS/CD, tolerancia 1.1%), puntos de atención, dónde se va el tiempo (despacho, traslado, reparación), comparación por unidad de negocio con reportes por cada 10 mil clientes, desempeño por empresa contratista, y el botón **Imprimir reporte** para el Comité de Gobierno Digital. El periodo se elige por mes o por rango.
 
 Al final, el cliente puede responder una **encuesta de satisfacción totalmente opcional** con estrellas (1 a 5): atención en general y rapidez de la atención. Puede ignorarla, cerrarla con "Ahora no" o calificar solo una de las dos. Se ofrece una sola vez por reporte, después de la pregunta "¿Volvió tu luz?" y hasta 7 días después del restablecimiento. El tablero muestra la satisfacción promedio, el porcentaje de clientes satisfechos (4 o 5 estrellas en atención general; meta propuesta ≥ 80%), la distribución de estrellas, la rapidez promedio y la satisfacción por cuadrilla (propias y contratistas).
 

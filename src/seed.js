@@ -38,13 +38,13 @@ const TIPOS = [
 ];
 const CLAVE_DEMO = 'Ensa2027demo';
 const USUARIOS_DEMO = [
-  ['admin.tic', 'Administrador TIC (demo)', 'ADMIN', null],
-  ['operador.atc', 'Rosa Chavarry · Atención al Cliente (demo)', 'OPERADOR', 4],
-  ['despacho.cco', 'Jorge Puicón · Centro de Control de Operaciones (demo)', 'DESPACHADOR', 1],
-  ['supervisor.ope', 'Carlos Damián · Operaciones (demo)', 'SUPERVISOR', 1],
-  ['supervisor.man', 'Luis Bances · Mantenimiento de Redes (demo)', 'SUPERVISOR', 2],
-  ['supervisor.alp', 'Ana Llontop · Alumbrado Público (demo)', 'SUPERVISOR', 3],
-  ['gerencia', 'Gerencia Regional (demo)', 'GERENCIA', null],
+  ['admin.tic', 'Administrador TIC', 'ADMIN', null],
+  ['operador.atc', 'Rosa Chavarry · Atención al Cliente', 'OPERADOR', 4],
+  ['despacho.cco', 'Jorge Puicón · Centro de Control de Operaciones', 'DESPACHADOR', 1],
+  ['supervisor.ope', 'Carlos Damián · Operaciones', 'SUPERVISOR', 1],
+  ['supervisor.man', 'Luis Bances · Mantenimiento de Redes', 'SUPERVISOR', 2],
+  ['supervisor.alp', 'Ana Llontop · Alumbrado Público', 'SUPERVISOR', 3],
+  ['gerencia', 'Gerencia Regional', 'GERENCIA', null],
 ];
 
 // Causas de falla que registra el jefe de cuadrilla (responsabilidad: ENSA, cliente, terceros o naturaleza)
@@ -67,9 +67,9 @@ const CAUSAS = [
 // Empresas contratistas y cuadrillas de DEMOSTRACIÓN (nombres ficticios). Los servicios corresponden a los
 // contratos que ENSA terceriza: atención de emergencias y mantenimiento de redes y alumbrado público.
 const EMPRESAS_DEMO = [
-  [1, 'Emergencias Eléctricas del Norte S.A.C. (demo)', 'Atención de emergencias: interrupciones masivas de baja tensión y denuncias por riesgos eléctricos', 'Demo · ref. CP-SM-12-2024-ELECTRONORTE', '2027-12-31'],
-  [2, 'Mantenimiento y Alumbrado Lambayeque S.A.C. (demo)', 'Mantenimiento de redes de distribución y alumbrado público · UU.NN. Chiclayo y Cajamarca Centro', 'Demo', '2027-12-31'],
-  [3, 'Servicios Técnicos Sucursales S.A.C. (demo)', 'Mantenimiento en MT, subestaciones, BT, alumbrado público y actividades técnico-comerciales 2024-2027 · UU.NN. Sucursales', 'Demo · ref. servicio 2024-2027 Sucursales', '2027-12-31'],
+  [1, 'Emergencias Eléctricas del Norte S.A.C.', 'Atención de emergencias: interrupciones masivas de baja tensión y denuncias por riesgos eléctricos', 'Contrato de atención de emergencias 2024-2027', '2027-12-31'],
+  [2, 'Mantenimiento y Alumbrado Lambayeque S.A.C.', 'Mantenimiento de redes de distribución y alumbrado público · UU.NN. Chiclayo y Cajamarca Centro', 'Ref. servicio 2024-2027 Chiclayo y Cajamarca Centro', '2027-12-31'],
+  [3, 'Servicios Técnicos Sucursales S.A.C.', 'Mantenimiento en MT, subestaciones, BT, alumbrado público y actividades técnico-comerciales 2024-2027 · UU.NN. Sucursales', 'Ref. servicio 2024-2027 Sucursales', '2027-12-31'],
 ];
 // código, nombre, tipo, empresa, área (1 OPE, 2 MAN, 3 ALP), unidad, zona base, jefe, placa
 const CUADRILLAS_DEMO = [
@@ -173,7 +173,7 @@ function sembrarDemo() {
   for (const e of EMPRESAS_DEMO) db.ejecutar('INSERT INTO empresa_contratista (id, nombre, servicio, contrato, vigencia_hasta) VALUES (?,?,?,?,?)', ...e);
   for (const [codigo, nombre, tipoC, empresa, area, un, zonaBase, jefe, placa] of CUADRILLAS_DEMO) {
     const u = db.ejecutar('INSERT INTO usuario (usuario, nombre, rol, area_id, clave_hash, activo, creado_en) VALUES (?,?,?,?,?,1,?)',
-      usuarioJefe(codigo), `${jefe} · Jefe de cuadrilla ${codigo} (demo)`, 'JEFE_CUADRILLA', area, hashClave(CLAVE_DEMO), iso());
+      usuarioJefe(codigo), `${jefe} · Jefe de cuadrilla ${codigo}`, 'JEFE_CUADRILLA', area, hashClave(CLAVE_DEMO), iso());
     const z = zonas.find((x) => x.nombre === zonaBase);
     db.ejecutar(`INSERT INTO cuadrilla (codigo, nombre, tipo, empresa_id, area_id, unidad_negocio_id, zona_base_id, jefe_usuario_id, integrantes, vehiculo, en_turno, lat, lng, fecha_ubicacion)
                  VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?,?)`, codigo, nombre, tipoC, empresa, area, un, z.id, Number(u.lastInsertRowid),
@@ -272,8 +272,11 @@ function sembrarDemo() {
         if (rnd() < 0.015) { agendar({ t: ev.t + min(10, 40), tipo: 'anular', id: primero }); continue; }
         // Emergencias se despachan en minutos; alumbrado y postes se programan en horas
         const espera = t.area_id === 1 ? min(5, 35) : min(30, 8 * 60);
-        // ~10% se atrasa (cuadrillas ocupadas, falta de material o de acceso): sale del plazo
-        const atraso = rnd() < 0.1 ? t.plazo_horas * 3600e3 * (0.9 + rnd() * 0.6) : 0;
+        // Parte de las fallas se atrasa (cuadrillas ocupadas, falta de material o de acceso) y sale del plazo.
+        // Alumbrado público se calibra con lo real: en 2025 ENSA atendió fuera de plazo entre 0.75% y 1.07%
+        // de las denuncias por trimestre (tolerancia de Osinergmin: 1.1%, Memoria Anual 2025).
+        const PROB_ATRASO = { ALUMBRADO: 0.004, POSTE: 0.05, CORTE: 0.07, TENSION: 0.07, CABLE: 0.08 };
+        const atraso = rnd() < (PROB_ATRASO[t.codigo] ?? 0.07) ? t.plazo_horas * 3600e3 * (0.9 + rnd() * 0.6) : 0;
         agendar({ t: ev.t + espera, tipo: 'paso', paso: 'asignar', id: primero, codigoTipo: t.codigo, atraso });
       } else if (ev.tipo === 'fusionar') {
         const d = db.uno('SELECT codigo FROM incidencia WHERE id = ?', ev.destino);
