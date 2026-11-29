@@ -330,17 +330,18 @@ async function cargarTablero() {
     <h2 class="seccion-t">Objetivos estratégicos del PETI <span class="muted peq">· indicadores de resultado (KGI), dato anual fuera del sistema</span></h2>
     <div class="estrategicos">${d.estrategicos.map((e) => {
       const ok = e.sentido === 'menor' ? e.valor <= e.meta : e.valor >= e.meta;
-      return `<div class="kgi"><div class="nombre">${esc(e.nombre)}</div>
+      const contexto = `${e.alineacion} · ${e.fuente}. ${e.aporte}`;
+      return `<div class="kgi"><div class="nombre">${esc(e.nombre)} <span class="info sin-imprimir" title="${esc(contexto)}" aria-label="${esc(contexto)}">ⓘ</span></div>
         <div class="kgi-valores"><span class="valor">${e.valor}<small> ${esc(e.unidad)}</small></span><span class="flecha">→</span><span class="meta-kgi">meta ${e.sentido === 'menor' ? '≤' : '≥'} ${e.meta} ${esc(e.unidad)}<br><span class="muted peq">${esc(e.plazo)}</span></span></div>
         <div class="peq ${ok ? 'cumple' : 'nocumple'}">${icono(ok ? 'ok' : 'x')} ${ok ? 'Dentro de la meta' : 'Brecha por cerrar'} · ${e.anio}</div>
-        <div class="muted peq">${esc(e.alineacion)} · ${esc(e.fuente)}</div><div class="peq">${esc(e.aporte)}</div></div>`;
+        <div class="muted peq solo-imprimir">${esc(e.alineacion)} · ${esc(e.fuente)}</div><div class="peq solo-imprimir">${esc(e.aporte)}</div></div>`;
     }).join('')}</div>
 
     <h2 class="seccion-t">Indicadores del proyecto P01 <span class="muted peq">· KPI del PETI, medidos por el sistema</span></h2>
     <div class="kpis seis">
       <div class="kpi"><div class="nombre">KPI 1 · Tiempo medio desde el reporte hasta el restablecimiento</div>
         <div class="valor">${k.tiempo_medio_atencion_h ?? '—'}<small> h</small></div>
-        <div class="meta muted">La meta se fija con la línea base del primer trimestre</div>
+        <div class="meta muted">Meta: se fija en el 1.er trimestre</div>
         ${variacion(k.tiempo_medio_atencion_h, a.tiempo_medio_atencion_h, 'h', false)}</div>
       <div class="kpi"><div class="nombre">KPI 2 · Duplicados agrupados automáticamente</div>
         <div class="valor">${k.pct_duplicados_agrupados_auto ?? '—'}<small>%</small></div>

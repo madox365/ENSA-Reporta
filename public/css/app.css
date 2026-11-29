@@ -298,6 +298,7 @@ svg.i { width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; }
 .estrategicos { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .8rem; margin-bottom: .4rem; }
 .kgi { background: var(--azul-50); border: 1px solid var(--azul-100); border-left: 4px solid var(--azul-900); border-radius: var(--radio); padding: .75rem .9rem; display: grid; gap: .25rem; }
 .kgi .nombre { font-size: .8rem; font-weight: 700; color: var(--azul-900); }
+.info { cursor: help; color: var(--tinta-3); font-weight: 400; margin-left: .15rem; }
 .kgi-valores { display: flex; align-items: center; gap: .6rem; }
 .kgi .valor { font-size: 1.6rem; font-weight: 800; color: var(--tinta); font-variant-numeric: tabular-nums; }
 .kgi .valor small { font-size: .85rem; font-weight: 600; color: var(--tinta-3); }
