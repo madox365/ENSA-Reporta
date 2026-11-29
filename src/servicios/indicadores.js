@@ -1,7 +1,7 @@
 'use strict';
 // Tablero: indicadores del PETI para el P01
 //   KPI 1  Tiempo medio desde el reporte hasta la atención (solución)        — mensual
-//   KPI 2  Reportes duplicados agrupados en una sola incidencia (meta 100%)  — mensual
+//   KPI 2  Reportes duplicados agrupados automáticamente (meta ≥ 90%; el resto se une a mano) — mensual
 //   KPI 3  Incidencias atendidas dentro del plazo (meta ≥ 90%)               — mensual
 const db = require('../db');
 const { ahora, iso, sumarHoras, horasEntre } = require('../util');
@@ -9,7 +9,7 @@ const { ahora, iso, sumarHoras, horasEntre } = require('../util');
 const META_EN_PLAZO = 90;
 // Meta propuesta de satisfacción (porcentaje de clientes que califican con 4 o 5 estrellas)
 const META_SATISFACCION = 80;
-const META_DUPLICADOS = 100;
+const META_DUPLICADOS = 90;
 
 // Indicadores estratégicos del PETI (KGI): se miden fuera del sistema y se actualizan una vez al año.
 // Fuente: Memoria Anual 2025 de ENSA; metas: PETI (OTI 2 y OTI 4), alineadas al PEI (OEI 6 y OEI 2).

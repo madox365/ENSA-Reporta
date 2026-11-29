@@ -404,7 +404,7 @@ async function cargarTablero() {
         ${d.satisfaccion.por_cuadrilla.filter((c) => c.encuestas >= 3).map((c) => `<tr><td class="mono">${esc(c.cuadrilla)}</td><td class="peq">${esc(c.responsable || '')}</td><td class="num">${c.encuestas}</td><td class="num">${c.promedio ?? '—'} ★</td><td class="num">${c.rapidez ?? '—'} ★</td><td class="num ${pctCls(c.pct_satisfechos, k.meta_satisfaccion)}">${c.pct_satisfechos ?? '—'}%</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Sin encuestas suficientes en el periodo.</td></tr>'}
         </tbody></table></div></details>
     </div>
-    <p class="solo-imprimir muted peq">Fuente: ENSA Reporta (KPI del P01) · Memoria Anual 2025 (SAIDI, SAIFI, ISCAL, clientes por unidad) · Procedimiento N° 094-2017-OS/CD (DAFP). Para el Comité de Gobierno Digital.<br>Datos de demostración generados para el piloto: las empresas contratistas, el personal y los clientes son ficticios.</p>`;
+    <p class="solo-imprimir muted peq">Fuente: ENSA Reporta (KPI del P01) · Memoria Anual 2025 (SAIDI, SAIFI, ISCAL, clientes por unidad) · Procedimiento N° 094-2017-OS/CD (DAFP). Para el Comité de Gobierno y Transformación Digital.<br>Datos de demostración generados para el piloto: las empresas contratistas, el personal y los clientes son ficticios.</p>`;
   anchos(cont);
   graficoTendencia($('#g-tendencia'), d.tendencia, k.meta_en_plazo);
   activarTooltips(cont);
